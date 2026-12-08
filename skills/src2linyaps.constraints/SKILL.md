@@ -47,6 +47,7 @@ user-invocable: false
 - **加载方式**：优先 `skill({ name: "<name>" })`；不可用时 fallback 按需 `cat skills/<name>/SKILL.md`，不批量预读。
 - **用户不可独立调用**：除 `src2linyaps.debug`（`user-invocable: true`）外，所有子 skill 均为 `user-invocable: false`，只能经 agent 工作流间接调用。
 - **配置取值优先级**：CSV 显式字段 > 任务 JSON 的 `global` > `agent-config.json` 的 `global` > agent 默认值；`agent-config.json` 字段与取值以其自身为准，agent 不内联 JSON 结构。
+- **仓库 URL 仅从环境变量读取**：打包脚本池 Git 仓库 URL 仅从环境变量 `LINYAPS_PROJECTS_GIT_REPO` 读取，不回退 `agent-config.json` 的 `global.projects_repo`（该字段已弃用并移除）；未设则 `sync_projects_root` / `init_repo` 阻断流程。
 - **字段声明不内联**：agent.md 调用 `linyaps-src-init-dispatch` 各动作（`dispatch_init`/`assign_packer`/`update_issue_status`）的字段声明通过本 SKILL 的 references 提供（`references/dispatch-action-fields.md`），不在 agent.md 正文内联字段声明代码块。
 - **多客户端兼容**：工具调用失败时先确认 `WORKSPACE_ROOT`（须同时含 `skills/` 与 `agents/`），再按固定路径 fallback 读取 SKILL.md，并检查是否误用 `cd`。
 

@@ -10,10 +10,10 @@ Slug：`for-multica-upstream-query`
 ## Context
 
 - 用戶需求（字面）：參考 `examples/linyaps-app-packaging-script-generator-v3.2026.9.16.2.dev`，在 `for-multica/` 下增加「輸入應用包名 → 透過 upstream 取得上游資訊」的能力。
-- 範例已完整實作此行為：`…/for-multica/skills/linyaps-upstream-query/scripts/query_upstream.sh`（GET n8n webhook `https://n8n.cicd.getdeepin.org/webhook/1f678037-…`, `?id=<pkgName>` → 回傳 `appid→pkgName`, `download_url→src_url`, `version→orig_version`, `arch`），並寫入本倉庫的 `for-multica/agent.md` 流程（步驟1 解析輸入 → 包名查詢 → 按類型分類任務）。
+- 範例已完整實作此行為：`…/for-multica/skills/linyaps-upstream-query/scripts/query_upstream.sh`（GET n8n webhook `https://upstream-api.example.org/webhook/…`, `?id=<pkgName>` → 回傳 `appid→pkgName`, `download_url→src_url`, `version→orig_version`, `arch`），並寫入本倉庫的 `for-multica/agent.md` 流程（步驟1 解析輸入 → 包名查詢 → 按類型分類任務）。
 - 本倉庫 `for-multica/` 目前**完全沒有** upstream 查詢能力（`grep` 全無 `query_upstream`/`n8n`/upstream API 引用）。現有 `for-multica/agent.md` 只支援三種輸入模式：目錄掃描 / CSV / JSON（見 agent.md 輸入支援模式）。
 - 現有根 `skills/` 已含 `linyaps-src-init-dispatch/`（巢狀技能前例）。
-- **API 已實測**（2026-09-16）：`curl '…?id=net.kuribo64.melonDS'` → HTTP 200，回傳 `{"appid":"net.kuribo64.melonDS","download_url":"https://rustfsadmin.cicd2.getdeepin.org/linyaps/net.kuribo64.melonDS/…_x86_64_1.1.AppImage","version":"1.1","arch":"x86_64","success":true}`。`download_url` 域名 `rustfsadmin.cicd2.getdeepin.org` 亦在目前 `agent-config.json` 的 `global.trusted_domains` 內。
+- **API 已實測**（2026-09-16）：`curl '…?id=net.kuribo64.melonDS'` → HTTP 200，回傳 `{"appid":"net.kuribo64.melonDS","download_url":"https://s3.example.org/linyaps/net.kuribo64.melonDS/…_x86_64_1.1.AppImage","version":"1.1","arch":"x86_64","success":true}`。`download_url` 域名 `s3.example.org` 亦在目前 `agent-config.json` 的 `global.trusted_domains` 內。
 
 ---
 
@@ -57,7 +57,7 @@ Slug：`for-multica-upstream-query`
 ## Critical files & anchors
 
 1. `for-multica/agent.md` — 新增技能列（工具表）、新增輸入模式（輸入支援模式）、解析輸入（步驟 1）、上游來源約束改寫。全部繁體中文。
-2. `for-multica/agent-config.json` — 僅查驗（不回改）；`trusted_domains` 含 `rustfsadmin.cicd2.getdeepin.org`。
+2. `for-multica/agent-config.json` — 僅查驗（不回改）；`trusted_domains` 含 `s3.example.org`。
 3. `for-multica/skills/linyaps-upstream-query/SKILL.md` — 新增。
 4. `for-multica/skills/linyaps-upstream-query/scripts/query_upstream.sh` — 新增（複製自範例並自適應）。
 5. `for-multica/upstream-query-implementation-plan.md` — 新增（本計劃之導出文檔，繁體中文）。
@@ -71,7 +71,7 @@ Slug：`for-multica-upstream-query`
   ```
   bash for-multica/skills/linyaps-upstream-query/scripts/query_upstream.sh --pkg-name=net.kuribo64.melonDS
   ```
-  斷言：stdout JSON 的 `tasks[0]` 含 `pkgName=net.kuribo64.melonDS`、`src_url` 非空（`https://rustfsadmin.cicd2.getdeepin.org/…`）、`arch=x86_64`、`orig_version=1.1`；`errors` 為空；exit 0。此處**不應有 trusted_domains 過濾**（`src_url` 已採用）。
+  斷言：stdout JSON 的 `tasks[0]` 含 `pkgName=net.kuribo64.melonDS`、`src_url` 非空（`https://s3.example.org/…`）、`arch=x86_64`、`orig_version=1.1`；`errors` 為空；exit 0。此處**不應有 trusted_domains 過濾**（`src_url` 已採用）。
 - **既有欄位優先**：
   ```
   bash …/query_upstream.sh --task-file=/tmp/t.json   # tasks[0] 已含 src_url/orig_version

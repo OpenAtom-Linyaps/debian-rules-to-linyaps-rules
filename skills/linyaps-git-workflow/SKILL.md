@@ -30,7 +30,7 @@ Git 仓库克隆 + 推送权限验证。
 ```json
 {
   "action": "init_repo",
-  "projects_repo": "https://git.example.com/projects.git",
+  "projects_repo": "（从环境变量 LINYAPS_PROJECTS_GIT_REPO 读取，或经 --projects_repo= 参数传入）",
   "init_repo_dir": "./projects/init",
   "agent_config_path": "/path/to/for-multica/agent-config.json"
 }
@@ -46,7 +46,7 @@ Git 仓库克隆 + 推送权限验证。
 - `status`：`"ready"`（成功）、`"blocked"`（失败）
 
 **执行逻辑**：
-1. 检查 `projects_repo` 是否为空 → 空则返回 `status: "blocked"`，记录 `git_repo_not_configured`
+1. 检查 `LINYAPS_PROJECTS_GIT_REPO` 环境变量（或 `--projects_repo` 参数）是否为空 → 空则返回 `status: "blocked"`，记录 `git_repo_not_configured`
 2. 若 `init_repo_dir` 为空 → 设定 `init_repo_dir=./projects/init`
 3. 执行 `git clone <projects_repo> <init_repo_dir> 2>&1` → 失败则返回 `status: "blocked"`，记录 `git_clone_failed`
    - 若 `init_repo_dir` 已存在且为 git 仓库，改调用 `sync_upstream` 同步而非重新 clone；失败返回 `status: "blocked"`，记录 `git_sync_failed`
@@ -157,7 +157,7 @@ Git 仓库克隆 + 推送权限验证。
 ## 约束
 
 1. **仅 debian-rules-to-linyaps agent 调用**
-2. **与 agent_config_path 指向的 agent-config.json 的 global.projects_repo / global.init_repo_dir 绑定**
+2. **仓库 URL 仅从环境变量 `LINYAPS_PROJECTS_GIT_REPO` 读取（不回退 JSON config），与 `agent_config_path` 指向的 `agent-config.json` 的 `global.init_repo_dir` 绑定；未设则阻断流程**
 3. **操作 git 仓库前必须先与上游同步**：`commit_and_push` 在 `git add` 前、`init_repo` 对已存在克隆均须先 `fetch` 并在本地落后时执行 `（仅在有本地改动时）stash -u + rebase +（仅当 stash 存在时）stash pop`，去掉 `--autostash`；rebase/stash 冲突返回阻塞状态，禁止强行 push
 4. push 失败视为阻塞性错误，与初始化失败同等处理
 5. **提交内容限制（强制）**：构建缓存与构建产物（含但不限于 `linglong/`、

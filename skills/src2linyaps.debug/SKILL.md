@@ -80,11 +80,11 @@ user-invocable: true
 优先级：用户指定 `project_path` > 通过 `init_repo` 拉取。
 
 - 用户指定 `project_path` → 直接使用，不调 `init_repo`。
-- 未指定 `project_path` 但提供 `agent_config_path` → 从 `agent_config_path` 的 `global` 段读取 `projects_repo`、`init_repo_dir`、`workspace`，调用 `linyaps-git-workflow` `init_repo`：
+- 未指定 `project_path` 但提供 `agent_config_path` → 从 `agent_config_path` 的 `global` 段读取 `init_repo_dir`、`workspace`；仓库 URL 从环境变量 `LINYAPS_PROJECTS_GIT_REPO` 读取，调用 `linyaps-git-workflow` `init_repo`：
   ```json
   {
     "action": "init_repo",
-    "projects_repo": "<projects_repo>",
+    "projects_repo": "（从环境变量 LINYAPS_PROJECTS_GIT_REPO 读取）",
     "init_repo_dir": "<init_repo_dir>",
     "agent_config_path": "<agent_config_path>"
   }
@@ -348,7 +348,7 @@ multica issue comment add "$MULTICA_ISSUE_TASK_ID" \
 ## 约束
 
 1. **阶段零 binary 分流前置**：layer 解压/分析前必须完成 binary 检测；binary 项目通过 `dispatch_init` 转交后 skill 结束，**不进入**阶段一至五。`dispatch_init` 不传 `type`，由脚本内部检测 `pak_linyaps.sh` 存在性。
-2. **`init_repo` 复用**：用户未提供 `project_path` 时，从 `agent_config_path` 的 `global` 段读取 `projects_repo`/`init_repo_dir`/`workspace` 调用 `init_repo`；`status: "blocked"` → 中断流程。用户提供 `project_path` 时不调 `init_repo`。
+2. **`init_repo` 复用**：用户未提供 `project_path` 时，从 `agent_config_path` 的 `global` 段读取 `init_repo_dir`/`workspace`；仓库 URL 从环境变量 `LINYAPS_PROJECTS_GIT_REPO` 读取调用 `init_repo`；`status: "blocked"` → 中断流程。用户提供 `project_path` 时不调 `init_repo`。
 3. **`files/` 即 `$PREFIX`**：解压出的 `<workdir>/files` 目录就是 `linglong.yaml` 声明的安装前缀。
 4. **禁止硬编码 `/usr`**：遵循 `src2linyaps.constraints` **SKILL**（${PREFIX} 安装目录、DESTDIR 黑名单）；`build:` 段所有安装目录参数使用 `${PREFIX}`，校验阶段自动检测。
 5. **修复后必须校验**：任何改动必须通过 `validate-linglong-yaml.py` 校验，禁止跳过。

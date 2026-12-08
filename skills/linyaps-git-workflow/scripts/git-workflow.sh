@@ -6,7 +6,7 @@
 #   commit_and_push — 清理工程、暂存、动态 commit message、推送
 #
 # 使用方式：
-#   bash git-workflow.sh init_repo --projects_repo=<url> --init_repo_dir=<path>
+#   bash git-workflow.sh init_repo --projects_repo=<url>（或环境变量 LINYAPS_PROJECTS_GIT_REPO） --init_repo_dir=<path>
 #   bash git-workflow.sh commit_and_push --init_repo_dir=<path> [--data-dir=<path>]
 
 set -euo pipefail
@@ -37,7 +37,7 @@ pre_commit_guard() {
 shift || true
 
 # 参数
-PROJECTS_REPO=""
+PROJECTS_REPO="${LINYAPS_PROJECTS_GIT_REPO:-}"
 INIT_REPO_DIR=""
 DATA_DIR=""
 
@@ -134,7 +134,7 @@ output_json() {
 # ---- init_repo ----
 if [[ "$ACTION" == "init_repo" ]]; then
 	if [[ -z "$PROJECTS_REPO" ]]; then
-		echo '{"status":"blocked","error":"git_repo_not_configured"}'
+		echo '{"status":"blocked","error":"git_repo_not_configured: LINYAPS_PROJECTS_GIT_REPO env var unset and --projects_repo not provided"}'
 		exit 0
 	fi
 	if [[ -z "$INIT_REPO_DIR" ]]; then
