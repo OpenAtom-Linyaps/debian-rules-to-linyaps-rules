@@ -1,6 +1,6 @@
 # debian-rules-to-linyaps-rules
 
-分析项目源代码对应的 Debian 构建规则和构建资源，为如意玲珑（Linyaps）构建项目生成构建、编译规则和通用资源。
+分析项目源代码对应的 Debian 构建规则和构建资源，为玲珑（Linyaps）构建项目生成构建、编译规则和通用资源。
 
 ## 架构
 
@@ -246,11 +246,11 @@ bash tests/test-mismatch.sh
 | 文件 | 说明 |
 |------|------|
 | `for-multica/agent.md` | Multica 工作流 agent（声明 `AGENT_CONFIG_PATH` 变量，仅向需读配置的 skill 注入 `agent_config_path`，其余 skill 复用解析后的已解析字段） |
-| `for-multica/agent-config.json` | Multica 配置（含 `projects_repo`、`workspace`、`assignment` 等） |
+| `for-multica/agent-config.json` | Multica 配置（含 `workspace`、`assignment` 等；`projects_repo` 已弃用，改用 `LINYAPS_PROJECTS_GIT_REPO` 环境变量） |
 | `for-multica/scripts/check-agent-status.sh` | Agent 状态查询脚本（热备方案） |
 
 multica 工作流在标准分析流程末端增加：
-1. **Git 仓库初始化**：强制要求 `projects_repo`，自动 clone + 推送权限验证
+1. **Git 仓库初始化**：强制要求 `LINYAPS_PROJECTS_GIT_REPO` 环境变量，自动 clone + 推送权限验证
 2. **Git 提交**：校验通过后提交 `CI_ll_*` 工程到仓库
 3. **指派 packer**：通过 multica issue comment @mention 通知 `linyaps-packer-*` 智能体执行实际构建
 4. **Issue 状态更新**：全部成功→审查完成 / 部分→部分完成 / 全失败→阻塞
