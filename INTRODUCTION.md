@@ -7,7 +7,7 @@
 - 产出为 `linglong.yaml`（含完整 `build:` 段、`buildext.apt.build_depends`/`depends`、common res 等），**不生成**二进制打包脚本 `pak_linyaps.sh`。
 - 有 `debian/` 构建规则时走 **路径 A**（debian 规则分析）；无 `debian/` 时走 **路径 B**（源码 fallback 分析）。
 - 输出写入 `output/linglong.yaml`（标准版）或 `CI_ll_<package_id>/linglong.yaml`（Multica 版工程目录），可手动修改并重复用于玲珑构建。
-- 独立调试入口 `src2linyaps.debug` 可对已有工程打包出的 `.layer` 做解压、对照诊断、修复校验与重新指派打包。
+- 独立调试入口 `src2linyaps.debug` 可对已有工程打包出的 `.layer` 做解压、对照诊断、修复校验与重新指派打包；构建验证默认导出 UAB（`ll-builder export`，产物 `<id>_<version>_<arch>_main.uab`），`export_type=layer` 时导出 `.layer`。
 
 ## 支持输入与输出
 
@@ -27,6 +27,7 @@
 - 源码构建工程（Multica 版）：`CI_ll_<package_id>/`（含 `linglong.yaml`、`config/build_info.yaml`，有补丁时含同级 `patches/` 目录）。
 - 补丁迁移：`debian/patches` 中激活补丁经验证后复制到 `patches/`，并以 `patch -p1` 命令前置注入 `build:` 段。
 - 自定义 deb 补齐（可选）：`download_custom_debs.sh` + `custom_debs_urls.conf` 复制到 `linglong.yaml` 同级目录。
+- 调试构建验证产物（`src2linyaps.debug`）：默认 `<id>_<version>_<arch>_main.uab`；`export_type=layer` 时 `<id>_<version>_<arch>_binary.layer`。
 
 ## 环境与安装
 
@@ -118,7 +119,7 @@ python3 skills/src2linyaps.debian.build-res-generate/scripts/validate-linglong-y
 | `src2linyaps.debian.build-res-generate` | 合并 control 信息、build_section 与默认值生成 `linglong.yaml`；自动归一化 `${PREFIX}`、默认注入 clang、追加 `patch` 依赖、支持 `--custom-deb-urls` 自定义 deb 解压；`validate-linglong-yaml.py` 校验。 |
 | `src2linyaps.source.detect-tool` | 扫描项目根目录特征文件，按优先级识别构建工具：`CMakeLists.txt`→cmake、`meson.build`→meson、`Makefile`/`GNUmakefile`→make、`configure`/`configure.ac`→autotools、无匹配→unknown。 |
 | `src2linyaps.source.analyze-args` | 按构建工具类型提取编译参数及默认值（cmake `-D`、meson `-D`、make `DESTDIR`/`prefix`、autotools `--prefix` 等）。 |
-| `src2linyaps.debug` | **唯一 user-invocable** 调试入口：阶段零拉取仓库并检测 binary/source 分流（binary 转交 binary init agent）；source 项目解压 layer → 对照诊断 → 调用内部 skills 修复 → 二次校验 → `ll-builder build`/`export`/`run` 验证 → 条件 Git 推送 → 指派 packer。 |
+| `src2linyaps.debug` | **唯一 user-invocable** 调试入口：阶段零拉取仓库并检测 binary/source 分流（binary 转交 binary init agent）；source 项目解压 layer → 对照诊断 → 调用内部 skills 修复 → 二次校验 → `ll-builder build`/`export`/`run` 验证（默认 UAB 导出，`export_type=layer` 可选 layer）→ 条件 Git 推送 → 指派 packer。 |
 | `src2linyaps.constraints` | 共享构建约束与运行期操作契约的唯一权威（`${PREFIX}`、DESTDIR 黑名单、多包合并、存在性核验、校验契约、上下文效率），非功能入口。 |
 
 除 `src2linyaps.debug` 外，其余子 skill 均 `user-invocable: false`，由主 Agent 按流程调度。

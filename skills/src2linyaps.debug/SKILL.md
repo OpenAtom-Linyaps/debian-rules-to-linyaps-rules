@@ -6,17 +6,18 @@ description: >
   本 skill 仅处理源码构建工程——先拉取项目仓库、检测 binary/source 分流，
   binary 项目转交 binary init agent 后结束；仅 source 项目继续解压 layer、对照分析，
   诊断 build 规则错误、common res 缺失等问题；
+  构建验证默认导出 UAB（ll-builder export），export_type=layer 时导出 layer；
   修复通过调用本仓库 `skills/` 下具体内部 skills 完成（本体纯分析，不改文件）；
   修复校验通过后默认调用 `linyaps-src-init-dispatch` 的 `assign_packer` 指派
   linyaps-packer 重新打包（用户可指定不指派，直接结束）。
   不调用仓库外 skills（如 resource-collector / deb-analysis / linglong-fix / compat-testing）。
-argument-hint: '<layer_path> <problem_desc> [--project-path=<path>] [--src-path=<path>] [--src-url=<url>]'
+argument-hint: '<layer_path> <problem_desc> [--project-path=<path>] [--src-path=<path>] [--src-url=<url>] [--export-type=uab|layer]'
 user-invocable: true
 ---
 
 # src2linyaps.debug — 调试纠正 SKILL
 
-分析纠正已有玲珑（Linyaps）构建工程。用户通过提示词注入已有构建工程打包出的 layer + 问题描述，本 skill 解压 layer 进行诊断，修复通过调用内部 skills 完成，完成后默认指派 `linyaps-packer` 重新打包。
+分析纠正已有玲珑（Linyaps）构建工程。用户通过提示词注入已有构建工程打包出的 layer + 问题描述，本 skill 解压 layer 进行诊断，修复通过调用内部 skills 完成，完成后默认指派 `linyaps-packer` 重新打包。构建验证默认导出 UAB（`ll-builder export`），用户显式指定 `export_type=layer` 时改为导出 layer（`ll-builder export --no-develop --layer -z zstd`）。
 
 ## 设计核心
 
@@ -49,6 +50,7 @@ user-invocable: true
 | `project_path` | string | 否 | 被纠正的工程目录（含 `linglong.yaml`）；未提供时通过 `agent_config_path` 调 `init_repo` 拉取 |
 | `src_path` | string | 否 | 用户指定的源码路径（本地路径或归档文件）；未提供时通过 upstream 查询获取 |
 | `src_url` | string | 否 | 用户指定的源码下载 URL；未提供时通过 upstream 查询获取 |
+| `export_type` | string | 否 | 导出类型，仅 `uab`/`layer`，默认 `uab`：`uab` 执行 `ll-builder export`；`layer` 执行 `ll-builder export --no-develop --layer -z zstd`；其他取值立即终止任务并报告允许值 |
 | `agent_config_path` | string | 否 | 指派 packer 时指向的 `agent-config.json` |
 
 ## 内部 skills 清单与用途
@@ -120,11 +122,22 @@ user-invocable: true
 
 ### 阶段一 · 解压 layer
 
+开始前校验 `export_type`：为空时取默认值 `uab`；仅允许 `uab` 或 `layer`，其他取值立即终止任务并报告允许值（不进入构建，不静默回落）：
+
+```bash
+export_type="${export_type:-uab}"
+case "$export_type" in
+  uab|layer) ;;
+  *) echo "invalid export_type: $export_type (allowed: uab|layer)" >&2; exit 1 ;;
+esac
+```
+
 ```bash
 ll-builder extract <layer_path> <workdir>
 ```
 
 - 参考：`skills/src2linyaps.debug/ll-builder.command.reference.md`
+- `layer_path` 仅接受 `.layer` 文件；若传入 `.uab`，立即停止并提示使用 `export_type=layer` 重新导出 layer 后再调试（`ll-builder extract` 1.14 只支持 layer，不做 UAB 解包）。
 - 解压后定位 `<workdir>/files`，即 `linglong.yaml` 声明的 `$PREFIX` 内容。
 
 ### 阶段二 · 对照分析（纯分析，不改文件）
@@ -199,21 +212,46 @@ python3 skills/src2linyaps.debian.build-res-generate/scripts/validate-linglong-y
 
 ##### 4.1.1 构建执行
 
-记录开始时间，用于后续 `.layer` 文件检测：
+先解析 `linglong.yaml` 中的产物命名要素与 `export_type` 校验（沿用阶段一取值；直接进入阶段四时在此重复校验）：
+
+```bash
+export_type="${export_type:-uab}"
+case "$export_type" in
+  uab|layer) ;;
+  *) echo "invalid export_type: $export_type (allowed: uab|layer)" >&2; exit 1 ;;
+esac
+
+read -r ll_id ll_version linyaps_arch < <(python3 - "<project_path>/linglong.yaml" <<'PY'
+import sys, yaml
+d = yaml.safe_load(open(sys.argv[1])) or {}
+p = d.get("package") or {}
+print(p.get("id") or "", d.get("version") or p.get("version") or "", p.get("architecture") or "x86_64")
+PY
+)
+if [[ -z "$ll_id" || -z "$ll_version" ]]; then
+  echo "无法从 linglong.yaml 提取 package.id/version" >&2
+  build_verify="failed"
+fi
+```
+
+`ll_id` 或 `ll_version` 为空时置 `build_verify="failed"`；构建与导出阶段仅当 `build_verify != "failed"` 时执行，否则直接进入阶段 4.2 的跳过逻辑。
+
+记录开始时间，用于后续产物文件检测：
 
 ```bash
 start_time=$(date +%s)
 ```
 
-执行 `ll-builder build --skip-output-check` + `ll-builder export --layer --no-develop -z zstd`。
+构建与导出均在 `<project_path>` 目录下执行（不使用 `--build-dir`）。默认 `export_type=uab` 执行 `ll-builder build --skip-output-check` + `ll-builder export`，产物为 `<ll_id>_<ll_version>_<linyaps_arch>_main.uab`；`export_type=layer` 执行 `ll-builder export --no-develop --layer -z zstd`，产物为 `<ll_id>_<ll_version>_<linyaps_arch>_binary.layer`。
 
 ```bash
+build_rc=0
+if [[ "$build_verify" != "failed" ]]; then
 # 构建尝试（最多 2 次）
 for attempt in 1 2; do
   echo "== 构建尝试 $attempt/2 =="
-  timeout 1800 ll-builder build --skip-output-check --build-dir <project_path>
+  (cd <project_path> && timeout 1800 ll-builder build --skip-output-check)
   build_rc=$?
-
   # 退出码 124 = timeout 命令超时，需消歧
   if [[ $build_rc -eq 124 ]]; then
     if pgrep -x ll-builder >/dev/null 2>&1 || pgrep -x fuse-overlayfs >/dev/null 2>&1 || pgrep -x erofsfuse >/dev/null 2>&1; then
@@ -232,13 +270,21 @@ for attempt in 1 2; do
 
   [[ $attempt -lt 2 ]] && sleep 10 && echo "== 重试构建 =="
 done
+fi
 
 # 构建失败则跳过导出，标记构建验证失败
-if [[ $build_rc -ne 0 ]]; then
+output_file=""
+if [[ "$build_verify" == "failed" || $build_rc -ne 0 ]]; then
   build_verify="failed"
 else
-  # 导出 layer
-  timeout 1800 ll-builder export --layer --no-develop -z zstd --build-dir <project_path>
+  # 按 export_type 导出：默认 uab，layer 仅显式指定时使用
+  if [[ "$export_type" == "layer" ]]; then
+    (cd <project_path> && timeout 1800 ll-builder export --no-develop --layer -z zstd)
+    artifact_name="${ll_id}_${ll_version}_${linyaps_arch}_binary.layer"
+  else
+    (cd <project_path> && timeout 1800 ll-builder export)
+    artifact_name="${ll_id}_${ll_version}_${linyaps_arch}_main.uab"
+  fi
   export_rc=$?
 
   # 退出码 124 消歧（同上）
@@ -250,9 +296,9 @@ else
   fi
 
   if [[ $export_rc -eq 0 ]]; then
-    # 检测本轮导出的 .layer 文件
-    layer_file=$(find <project_path> -maxdepth 1 -name "*.layer" -type f -newermt "@$start_time" 2>/dev/null | head -1)
-    if [[ -n "$layer_file" ]]; then
+    # 精确检测本轮导出的产物文件（不做格式回退）
+    output_file=$(find <project_path> -maxdepth 1 -type f -name "$artifact_name" -newermt "@$start_time" 2>/dev/null | head -1)
+    if [[ -n "$output_file" ]]; then
       build_verify="passed"
     else
       build_verify="failed"
@@ -265,19 +311,22 @@ fi
 
 **约束**：
 - 源文件获取优先级：用户指定 `src_path`/`src_url` > `skill()` 调用 `linyaps-upstream-query` 查询；查询失败时跳过源文件获取，不阻塞构建。
+- 默认 `export_type=uab`：执行 `ll-builder export`（无 `--layer`），精确检测 `<ll_id>_<ll_version>_<linyaps_arch>_main.uab`；找不到 `.uab` 时不得检查旧 `.layer` 或借旧产物判通过。
+- `export_type=layer` 时才执行 `ll-builder export --no-develop --layer -z zstd`，精确检测 `<ll_id>_<ll_version>_<linyaps_arch>_binary.layer`。
+- `ll_id`/`ll_version`/`linyaps_arch` 取自 `linglong.yaml` 的 `package.id`、顶层 `version`（缺失回退 `package.version`）、`package.architecture`（缺失默认 `x86_64`），三段全匹配且为本轮新生成（`-newermt "@$start_time"`）。
+- `--no-develop` 只能与 `--layer` 同用，不得单独用于 UAB 导出。
 - `--skip-output-check`：跳过输出检查（调试阶段允许非标准输出）。
-- `--layer --no-develop -z zstd`：导出 layer 格式，不包含 develop 层，zstd 压缩。
+- 构建/导出均在 `<project_path>` 目录下执行（`cd` 后运行），不使用 `ll-builder` 1.14 不支持的 `--build-dir`。
 - 退出码 124 时**不得仅凭超时判失败**：必须检查 `ll-builder` / `fuse-overlayfs` / `erofsfuse` 进程是否仍活跃。
-- `.layer` 文件检测：仅取本轮构建开始后生成的（`-newermt "@$start_time"`）。
 
 #### 4.2 运行验证
 
-使用 `ll-builder run` 验证应用可正常启动。构建验证失败时跳过（`run_verify="skipped"`）。
+使用 `ll-builder run` 验证本地构建结果可正常启动（保持 `ll-builder run` 方式，不直接执行 `.uab` 文件）。构建验证失败时跳过（`run_verify="skipped"`）。
 
 ```bash
 if [[ "$build_verify" == "passed" ]]; then
-  # 使用 ll-builder run 验证应用可正常启动
-  timeout 30 ll-builder run --build-dir <project_path>
+  # 使用 ll-builder run 验证应用可正常启动（cwd 为工程目录）
+  (cd <project_path> && timeout 30 ll-builder run)
   run_rc=$?
 
   # 退出码 0 = 正常退出（通过）；124 = timeout 触发但进程可能仍在运行（视为通过）
@@ -292,7 +341,7 @@ fi
 ```
 
 **约束**：
-- 使用 `ll-builder run --build-dir <project_path>`。
+- 在 `<project_path>` 目录下执行 `timeout 30 ll-builder run`（不使用 `--build-dir`）。
 - 超时 30 秒（应用启动验证，非完整功能测试）。
 - 退出码 0 或 124 = 通过；其他非零退出码 = 失败。
 - 构建验证失败时跳过运行验证（`run_verify="skipped"`）。
@@ -355,8 +404,8 @@ multica issue comment add "$MULTICA_ISSUE_TASK_ID" \
 6. **清理临时目录**：临时解压目录处理完清理。
 7. **仅调用仓库内 skills**：修复仅能调用 `skills/` 下内部 skills，禁止调用外部 skills（resource-collector / deb-analysis / linglong-fix / compat-testing 等，这些独立于本仓库 `skills/`）。
 8. **`dispatch_init` / `assign_packer` 需 `agent_config_path`**：用户未提供时，如需要分流或指派则向用户确认 `agent_config_path`。
-9. **构建验证重试限制**：`ll-builder build` + `ll-builder export` 各最多 2 次尝试（含首次），超时 1800 秒/次。退出码 124 时必须检查 `ll-builder`/`fuse-overlayfs`/`erofsfuse` 进程活跃性，不得仅凭超时判失败。
-10. **运行验证超时**：`ll-builder run` 超时 30 秒；退出码 0/124 = 通过，其他非零 = 失败。
+9. **构建验证重试限制**：`ll-builder build` 与所选导出模式（默认 `uab` 执行 `ll-builder export`，`export_type=layer` 时执行 `ll-builder export --no-develop --layer -z zstd`）各最多 2 次尝试（含首次），超时 1800 秒/次。退出码 124 时必须检查 `ll-builder`/`fuse-overlayfs`/`erofsfuse` 进程活跃性，不得仅凭超时判失败。
+10. **运行验证超时**：`ll-builder run` 在 `<project_path>` 目录下执行，超时 30 秒；退出码 0/124 = 通过，其他非零 = 失败。
 11. **Git 推送条件性**：构建+运行验证通过 → 正常推送；验证失败 → 仍推送但通过 `multica issue comment add` 追加警告评论（任务 ID 来自 `MULTICA_ISSUE_TASK_ID`）。
 
 ## 输出
@@ -368,7 +417,7 @@ multica issue comment add "$MULTICA_ISSUE_TASK_ID" \
 - 改动 before/after
 - 补齐 common res 清单
 - 校验结果
-- 构建验证结果（passed/failed + .layer 文件路径）
+- 构建验证结果（passed/failed + 导出产物文件路径：默认 `.uab` / `export_type=layer` 时 `.layer`）
 - 运行验证结果（passed/failed/skipped + 退出码）
 - Git 推送结果（committed + commit_sha + 是否追加 multica 警告评论）
 - 指派结果 / 结束标记
